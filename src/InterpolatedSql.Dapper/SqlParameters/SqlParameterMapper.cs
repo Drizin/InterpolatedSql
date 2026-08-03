@@ -13,6 +13,11 @@ namespace InterpolatedSql.Dapper
     /// </summary>
     public class SqlParameterMapper
     {
+        /// <inheritdoc />
+        public SqlParameterMapper()
+        {
+        }
+
         /// <summary>
         /// Calculates the name automatically assigned to interpolated parameters
         /// </summary>
@@ -23,8 +28,14 @@ namespace InterpolatedSql.Dapper
                 (IsEnumerable(parameter.Argument) ? options.ParameterArrayNameSuffix : "");
         }
 
+        /// <summary>
+        /// Dapper treats arrays/lists as table-valued parameters or lists for IN clauses,
+        /// we just use this information for renaming parameters to prevent a rare name conflict.
+        /// </summary>
         protected bool IsEnumerable(object? value)
         {
+            if (value != null && value is SqlParameterInfo)
+                value = ((SqlParameterInfo)value).Value;
             if (value == null || value is DBNull)  //SqlMapper.GetDbType
                 return false;
             Type t = value.GetType();
@@ -37,7 +48,8 @@ namespace InterpolatedSql.Dapper
         /// </summary>
         public virtual void AddToDynamicParameters(DynamicParameters target, SqlParameterInfo parameter)
         {
-            //TODO: do implicit parameters have names here?!
+            // This behaves like Options.Parser.TransformArgument, but for Dapper parameters
+
             if (parameter is DbTypeParameterInfo dbParm)
                 target.Add(parameter.Name!, parameter.Value, dbParm.DbType, parameter.ParameterDirection ?? ParameterDirection.Input, dbParm.Size);
             else if (parameter is StringParameterInfo stringParm)
@@ -50,9 +62,44 @@ namespace InterpolatedSql.Dapper
                 target.Add(parameter.Name!, parameter.Value);
         }
 
+        public virtual ParametersDictionary GetParametersDictionary(IInterpolatedSql sql, InterpolatedSqlBuilderOptions? options = null)
+        {
+            return GetParametersDictionary(sql.SqlParameters, sql.ExplicitParameters, options);
+        }
+
+        public virtual ParametersDictionary GetParametersDictionary(IEnumerable<InterpolatedSqlParameter> sqlParameters, IEnumerable<SqlParameterInfo> explicitParameters, InterpolatedSqlBuilderOptions? options = null)
+        {
+            var parameters = new ParametersDictionary();
+            //HashSet<string> parmNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase); //TODO: check for name clashes, rename as required
+
+            options ??= InterpolatedSqlBuilderOptions.DefaultOptions;
+
+            foreach (var explicitParameter in explicitParameters)
+            {
+                parameters.Add(explicitParameter);
+            }
+            for (int i = 0; i < sqlParameters.Count(); i++)
+            {
+                var sqlParameter = sqlParameters.ElementAt(i);
+                var parmName = CalculateAutoParameterName(sqlParameter, i, options);
+                var parmValue = sqlParameter.Argument;
+                var format = sqlParameter.Format;
+                if (!string.IsNullOrWhiteSpace(format))
+                    throw new ArgumentException("Unrecognized format modifier: " + format);
+                if (parmValue is SqlParameterInfo parm)
+                {
+                    parm.Name = parmName;
+                    parameters[parmName] = parm;
+                }
+                else
+                    parameters.Add(new SqlParameterInfo(parmName, parmValue));
+            }
+            return parameters;
+        }
+
         /// <summary>
         /// Default mapper. By inheriting/overriding it's possible to modify this behavior
         /// </summary>
-        public static SqlParameterMapper Default = new SqlParameterMapper();
+        public static SqlParameterMapper DefaultMapper { get; set; } = new SqlParameterMapper();
     }
 }

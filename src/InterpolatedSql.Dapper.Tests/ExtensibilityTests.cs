@@ -107,12 +107,14 @@ namespace InterpolatedSql.Dapper.Tests
                 SomeArbitrarySql
                 """, cmd.Sql);
 
-            Assert.That(cmd.DapperParameters.ParameterNames.Contains("p0"));
-            Assert.That(cmd.DapperParameters.ParameterNames.Contains("p1"));
-            Assert.AreEqual(someValue, cmd.DapperParameters["p0"].Value);
-            Assert.AreEqual(otherValue, cmd.DapperParameters["p1"].Value);
+            Assert.That(cmd.DapperParameters.ParameterNames.ToList().Contains("p0"));
+            Assert.That(cmd.DapperParameters.ParameterNames.ToList().Contains("p1"));
+            Assert.AreEqual(someValue, cmd.DapperParameters.Get<string>("p0"));
+            Assert.AreEqual(otherValue, cmd.DapperParameters.Get<string>("p1"));
         }
-
+    }
+    public class ExtensibilityTests2 
+    { 
         public class MyCustomSqlParameterMapper : SqlParameterMapper
         {
             public override string CalculateAutoParameterName(InterpolatedSqlParameter parameter, int pos, InterpolatedSql.SqlBuilders.InterpolatedSqlBuilderOptions options)
@@ -128,6 +130,18 @@ namespace InterpolatedSql.Dapper.Tests
                 return parameter.Format!.Split( ':' )[ 0 ] + (base.IsEnumerable(parameter.Argument) ? options.ParameterArrayNameSuffix : "");
             }
         }
+        [SetUp]
+        public void Setup()
+        {
+            // This would work with pure InterpolatedSql
+            //InterpolatedSql.SqlBuilders.InterpolatedSqlBuilderOptions.DefaultOptions.CalculateAutoParameterName = (p, pos) => p.Format!; 
+
+            // But InterpolatedSql.Dapper builders will override CalculateAutoParameterName using InterpolatedSqlDapperOptions.InterpolatedSqlParameterParser, so we can subclass that
+            InterpolatedSqlDapperOptions.DefaultOptions = new InterpolatedSqlDapperOptions()
+            {
+                InterpolatedSqlParameterParser = new MyCustomSqlParameterMapper()
+            };
+        }
 
         [Test]
         [NonParallelizable]
@@ -135,12 +149,6 @@ namespace InterpolatedSql.Dapper.Tests
         {
             DateTime asOfDate = DateTime.Now;
             IDbConnection cn = null!;
-
-            // This would work with pure InterpolatedSqlL
-            //InterpolatedSql.SqlBuilders.InterpolatedSqlBuilderOptions.DefaultOptions.CalculateAutoParameterName = (p, pos) => p.Format!; 
-
-            // But InterpolatedSql.Dapper builders will override CalculateAutoParameterName using InterpolatedSqlDapperOptions.InterpolatedSqlParameterParser, so we can subclass that
-            InterpolatedSqlDapperOptions.InterpolatedSqlParameterParser = new MyCustomSqlParameterMapper();
 
             var query = cn.QueryBuilder($"Select * from Users Where ModifiedDate >= {asOfDate:asOfDate}").Build();
             Assert.AreEqual("Select * from Users Where ModifiedDate >= @asOfDate", query.Sql);
@@ -156,7 +164,13 @@ namespace InterpolatedSql.Dapper.Tests
             Assert.AreEqual(false, parameterInfo.IsFixedLength, "IsFixedLength mismatch.");
             Assert.AreEqual(200, parameterInfo.Length, "Argument length mismatch.");
 
-            InterpolatedSqlDapperOptions.InterpolatedSqlParameterParser = new SqlParameterMapper();
+            InterpolatedSqlDapperOptions.DefaultOptions = new InterpolatedSqlDapperOptions();
+        }
+
+        [OneTimeTearDown]
+        public void TearDown()
+        {
+            InterpolatedSqlDapperOptions.DefaultOptions = new InterpolatedSqlDapperOptions();
         }
 
     }
