@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFrameworks>net462;net5.0;net6.0;net7.0;net8.0;net9.0;net10.0</TargetFrameworks>
+		<TargetFrameworks Condition="'$(TargetFrameworks)' == ''">net472;net8.0;net10.0;net11.0</TargetFrameworks>
 		<IsPackable>false</IsPackable>
 		<Company>Rick Drizin</Company>
 		<Copyright>Rick Drizin</Copyright>
@@ -9,7 +9,6 @@
 		<PackageProjectUrl>https://github.com/Drizin/InterpolatedSql/</PackageProjectUrl>
 		<Nullable>enable</Nullable>
 		<LangVersion>10.0</LangVersion>
-		<SuppressTfmSupportBuildErrors>true</SuppressTfmSupportBuildErrors>
 	</PropertyGroup>
 
 	<ItemGroup>

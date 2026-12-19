@@ -7,9 +7,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 All build/test commands run from `src/`.
 
 ```powershell
-# Full clean + pack of all 4 NuGet packages (requires MSBuild from VS 2019/2022 for deterministic Pack)
+# Full clean + pack of all 4 NuGet packages (uses 'dotnet msbuild'; VS msbuild.exe only as fallback)
 .\build.ps1                      # Release if src\Release.snk exists, else Debug
-.\build.ps1 -configuration Debug # Debug also runs both test projects
+.\build.ps1 -configuration Debug # Debug also runs the self-contained tests
+.\build.ps1 -RunTests            # also runs the suites that need live databases
 
 # Day-to-day
 dotnet build InterpolatedSql.Dapper.sln          # core + Dapper + both test projects
@@ -26,7 +27,7 @@ dotnet test ... --filter "TestCategory=..."      # NUnit 3 + NUnit3TestAdapter
 
 ### Test databases
 
-`InterpolatedSql.Tests` is pure in-memory assertion of generated SQL/parameters — always runnable. `InterpolatedSql.Dapper.Tests` executes real queries against MSSQL (AdventureWorks2019), PostgreSQL (dvdrental) and MySQL; connection strings come from `InterpolatedSql.Dapper.Tests/TestSettings.json` (tracked, so avoid committing local edits to it). Setup instructions live in `src/InterpolatedSql.Dapper.Tests/README.md`. When a change only affects SQL generation, prefer adding a test to `InterpolatedSql.Tests`.
+`InterpolatedSql.Tests` is pure in-memory assertion of generated SQL/parameters — always runnable, and the only suite `build.ps1` runs by default. `InterpolatedSql.Dapper.Tests` executes real queries against MSSQL (AdventureWorks2019), PostgreSQL (dvdrental) and MySQL, so `build.ps1` runs it only with `-RunTests`; connection strings come from `InterpolatedSql.Dapper.Tests/TestSettings.json` (tracked, so avoid committing local edits to it). Setup instructions live in `src/InterpolatedSql.Dapper.Tests/README.md`. When a change only affects SQL generation, prefer adding a test to `InterpolatedSql.Tests`.
 
 ## Projects
 
@@ -40,7 +41,26 @@ dotnet test ... --filter "TestCategory=..."      # NUnit 3 + NUnit3TestAdapter
 
 Consequences: never add files to a `.StrongName` project (they are picked up automatically), and when bumping `<Version>` bump it in all four packable csproj files.
 
-Target frameworks: `netstandard2.0;net462;net472;net5.0;net6.0;net7.0;net8.0;net9.0;net10.0`. `<LangVersion>9.0</LangVersion>` for the shipped libraries (no file-scoped namespaces, no raw string literals, no `global using`) — test projects use 10/11. `<Nullable>enable</Nullable>` everywhere. `DocumentationFile` is set, so every public member needs an XML doc comment.
+`<LangVersion>9.0</LangVersion>` for the shipped libraries (no file-scoped namespaces, no raw string literals, no `global using`) — test projects use 10/11. `<Nullable>enable</Nullable>` everywhere. `DocumentationFile` is set, so every public member needs an XML doc comment.
+
+## Target frameworks and the build scripts
+
+Packages build `netstandard2.0;net472;net8.0;net10.0;net11.0`; test projects build `net472;net8.0;net10.0;net11.0`. Dropped: net5.0, net6.0, net7.0, net9.0, and **net462, whose support ends 12 January 2027** (4.7.2 is the oldest .NET Framework release still supported).
+
+Two lists in `src/build-common.ps1` are the single source of truth — update them as releases ship or reach end-of-life:
+
+- **`$script:ActiveDotnetReleases = @(10, 11)`** — in support. Release builds *must* cover these and throw if a runtime is missing; tests run on them.
+- **`$script:CompatibilityDotnetReleases = @(8)`** — out of support but still packed, so net8 consumers keep the `InterpolatedStringHandler` path instead of silently falling back to the regex-parsing netstandard2.0 leg. net8.0 is here because Dapper — this library's own dependency — plus Serilog, Polly, Autofac and NUnit all still ship a net8.0 leg.
+
+  Packages only need a *targeting pack* (restored from NuGet) to build a compatibility leg, so Release never fails over one. Test projects must **run** what they build, so their list is computed with `-RequireRuntimeForCompatibility`: a machine without the net8.0 runtime tests one leg fewer instead of failing.
+
+That fallback is not academic: in the built package, `lib/netstandard2.0` and `lib/net472` are ~54 KB while `lib/net8.0`, `lib/net10.0` and `lib/net11.0` are ~62 KB — the difference is the ~59 `#if NET6_0_OR_GREATER` regions, including the whole `InterpolatedSqlHandler` type. Dropping a modern leg doesn't break consumers (netstandard2.0 covers net461+), it silently downgrades them to regex parsing.
+
+- **`src/build-common.ps1`** defines functions only — dot-sourcing it must stay side-effect free. `Get-BuildEnvironment` probes SDKs, runtimes and .NET Framework reference assemblies once; `Get-TargetFrameworks` derives the list from that plus the configuration.
+- **Release forces every active release and throws** if a runtime (or the net472 targeting pack) is missing, so a release can never silently cover less than it should. **Debug is best-effort**: newest installed runtime only, never throws.
+- **`dotnet msbuild` is the build engine.** Every project here is SDK-style; Visual Studio's `msbuild.exe` is only a fallback for machines with no `dotnet` on PATH (`Invoke-MSBuildProject -Engine Auto`, the default). Pass `-Engine VisualStudio` only if a future non-SDK project needs it.
+- **The framework list reaches MSBuild as an environment property**, never `/p:TargetFrameworks=...` — a `;`-separated value can't be quoted portably across `msbuild.exe`, the `dotnet` muxer, and the two PowerShell versions. That's why every csproj declares `<TargetFrameworks Condition="'$(TargetFrameworks)' == ''">`: the script's value wins when set, and the csproj default applies in the IDE. Restore, build and test must all be passed the same list or the build fails with NETSDK1005.
+- Write `net10.0`, never `net10` — NuGet reads a bare two-digit moniker as .NETFramework 1.0 and restore fails with NU1202.
 
 ## Architecture
 
