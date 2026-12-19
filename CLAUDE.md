@@ -61,6 +61,7 @@ That fallback is not academic: in the built package, `lib/netstandard2.0` and `l
 - **`dotnet msbuild` is the build engine.** Every project here is SDK-style; Visual Studio's `msbuild.exe` is only a fallback for machines with no `dotnet` on PATH (`Invoke-MSBuildProject -Engine Auto`, the default). Pass `-Engine VisualStudio` only if a future non-SDK project needs it.
 - **The framework list reaches MSBuild as an environment property**, never `/p:TargetFrameworks=...` — a `;`-separated value can't be quoted portably across `msbuild.exe`, the `dotnet` muxer, and the two PowerShell versions. That's why every csproj declares `<TargetFrameworks Condition="'$(TargetFrameworks)' == ''">`: the script's value wins when set, and the csproj default applies in the IDE. Restore, build and test must all be passed the same list or the build fails with NETSDK1005.
 - Write `net10.0`, never `net10` — NuGet reads a bare two-digit moniker as .NETFramework 1.0 and restore fails with NU1202.
+- **`src/Directory.Build.props`** applies to every project under `src/`, including the two StrongName projects that are in no solution. It currently only sets `<NoWarn>$(NoWarn);CS1573;CS1591</NoWarn>` — the two XML-documentation warnings, which together were 752 of the 774 warnings in a full Release build. `DocumentationFile` stays set, so the XML docs that exist are still generated and shipped. Note that a csproj setting its own `<NoWarn>` would override rather than extend this.
 
 ## Architecture
 

@@ -1,0 +1,17 @@
+﻿<Project>
+
+	<PropertyGroup>
+		<!-- XML documentation warnings, suppressed repo-wide:
+		     CS1573 - "Parameter 'x' has no matching param tag in the XML comment (but other
+		     parameters do)". Fires almost entirely on parameters that carry no useful
+		     documentation: the extension-method 'this' parameter on the IDbConnection
+		     extensions, and the 'dummy' disambiguator that separates the FormattableString
+		     overloads from the InterpolatedSqlHandler ones.
+		     CS1591 - "Missing XML comment for publicly visible type or member".
+		     Together these were 752 of the 774 warnings in a full Release build, which
+		     drowned out everything else. DocumentationFile stays set, so the XML docs that
+		     do exist are still generated and shipped in the packages. -->
+		<NoWarn>$(NoWarn);CS1573;CS1591</NoWarn>
+	</PropertyGroup>
+
+</Project>
